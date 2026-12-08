@@ -1,6 +1,6 @@
 import type { ToolDef, ToolContext } from '../types';
 import { z } from 'zod';
-import { withDocumentParam, withQueryParams } from './query-params';
+import { withDocumentParam, withQueryParams, EDA41_PAD_WIDTH_NOTE } from './query-params';
 import * as ANN from './annotations';
 
 const GET_ALL_HANDLER_MAP: Record<string, string> = {
@@ -49,7 +49,8 @@ Filters by type: component(layer), track/polyline/arc(net,layer), via(net), pad(
 Component fields: primitiveId, designator, name, layer, x, y, rotation, primitiveLock, addIntoBom.
 Track fields: primitiveId, net, layer, startX, startY, endX, endY, lineWidth.
 Via fields: primitiveId, net, x, y, holeDiameter, diameter, viaType.
-Pad fields: primitiveId, net, layer, padNumber, x, y.`,
+Pad fields: primitiveId, net, layer, padNumber, x, y.
+${EDA41_PAD_WIDTH_NOTE}`,
 			inputShape: withQueryParams({
 				type: z.enum(PRIMITIVE_TYPES).describe('Primitive type to query'),
 				net: z.string().optional().describe('Filter by net name'),
@@ -65,7 +66,7 @@ Pad fields: primitiveId, net, layer, padNumber, x, y.`,
 		{
 			name: 'pcb_get_primitives_by_id',
 			annotations: ANN.READ_ONLY,
-			description: 'Get one or more PCB primitives by their type and primitive ID(s)',
+			description: `Get one or more PCB primitives by their type and primitive ID(s). ${EDA41_PAD_WIDTH_NOTE}`,
 			inputShape: withQueryParams({
 				type: z.enum(PRIMITIVE_TYPES).describe('Primitive type'),
 				primitiveIds: z

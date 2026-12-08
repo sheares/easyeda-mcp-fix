@@ -39,7 +39,7 @@ from __future__ import annotations
 from typing import Any
 
 from .base import Check, Finding, register
-from .types import Layer, MIL_TO_MM, MM_TO_MIL, point_to_segment_distance_mil
+from .types import Layer, MIL_TO_MM, MM_TO_MIL, fix_eda41_tht_pad, point_to_segment_distance_mil
 
 # Fab-specified minimums (JLCPCB PCB Manufacturing Capabilities, 2026-08-09).
 # "Minimum" here means required for manufacture to succeed.
@@ -135,7 +135,9 @@ def _pad_min_dist(pad: dict, segments: list[dict]) -> float:
 
     The pad is approximated as a disc of radius min(w, h) / 2 centred on
     (x, y). Distance = point-to-outline minus the disc radius.
+    EasyEDA Pro 4.1's mm width on through-hole round and oval pads is undone first.
     """
+    pad = fix_eda41_tht_pad(pad)
     px = pad.get("x", 0.0)
     py = pad.get("y", 0.0)
     pad_geom = pad.get("pad") or []

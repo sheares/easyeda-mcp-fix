@@ -10,8 +10,10 @@ The MCP's sch_run_drc result has come in three shapes:
   with summary.byType / summary.byRule counting every finding.
 
 Records that carry a `type` are split by it (error / warn / info); records
-without one are errors, as before. Totals come from summary.byType when the
-tool sent it, so a capped list still reports the real count.
+without one, or with a type not listed here, are errors. Totals come from
+summary.byType when the tool sent it (its "unknown" and any unlisted type
+count as errors), so a capped list still reports the real count. A failed
+ERC that lists nothing (builds that give pass/fail only) is an error too.
 """
 
 from __future__ import annotations
@@ -56,11 +58,19 @@ def _count(record: dict) -> int:
     return int(c) if isinstance(c, (int, float)) and "rule" not in record else 1
 
 
-def _by_type_total(by_type: dict, names: set[str]) -> int | None:
+def _by_type_total(by_type: dict, kind: str) -> int | None:
+    """Findings of one kind in summary.byType; any type that is not warn or info counts as an error."""
     if not isinstance(by_type, dict):
         return None
-    hits = [v for k, v in by_type.items() if str(k).strip().lower() in names and isinstance(v, (int, float))]
-    return int(sum(hits)) if hits else 0
+    total = 0
+    for k, v in by_type.items():
+        if not isinstance(v, (int, float)):
+            continue
+        name = str(k).strip().lower()
+        k_kind = "warn" if name in WARN_TYPES else "info" if name in INFO_TYPES else "error"
+        if k_kind == kind:
+            total += int(v)
+    return total
 
 
 @register
@@ -83,17 +93,17 @@ class SchErc(Check):
             groups[_kind(r)].append(r)
         groups["warn"].extend(legacy_warnings)
 
-        def total(kind: str, names: set[str]) -> int:
+        def total(kind: str) -> int:
             listed = sum(_count(r) for r in groups[kind])
             if by_type is not None:
-                counted = _by_type_total(by_type, names)
+                counted = _by_type_total(by_type, kind)
                 if counted is not None:
                     return max(counted, listed)
             return listed
 
-        n_err = total("error", ERROR_TYPES)
-        n_warn = total("warn", WARN_TYPES)
-        n_info = total("info", INFO_TYPES)
+        n_err = total("error")
+        n_warn = total("warn")
+        n_info = total("info")
         rules = ""
         if by_rule:
             rules = " By rule: " + ", ".join(f"{k} {v}" for k, v in sorted(by_rule.items(), key=lambda kv: -kv[1])) + "."
@@ -102,6 +112,16 @@ class SchErc(Check):
             capped = f" The tool listed {truncated.get('shown')} of {truncated.get('total')} records; the count is from its summary."
 
         findings: list[dict] = []
+        if drc.get("passed") is False and not (n_err or n_warn or n_info):
+            findings.append(
+                Finding(
+                    check_id=self.id,
+                    severity="error",
+                    message="ERC did not pass but listed nothing (this EasyEDA build gives pass/fail only).",
+                    offending_ids=[],
+                    suggestion="Open the schematic ERC panel in EDA Pro and read the entries.",
+                ).to_dict()
+            )
         if n_err:
             findings.append(
                 Finding(

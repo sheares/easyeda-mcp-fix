@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ToolDef, ToolContext } from '../types';
-import { withDocumentParam, PCB_COORD_NOTE } from './query-params';
+import { withDocumentParam, PCB_COORD_NOTE, EDA41_PAD_WIDTH_NOTE } from './query-params';
 import { backupDocument, formatBackupSummary } from '../backup';
 import * as ANN from './annotations';
 
@@ -130,7 +130,7 @@ export function writeTools(ctx: ToolContext): ToolDef[] {
 		{
 			name: 'pcb_create_pad',
 			annotations: ANN.WRITE_CREATE,
-			description: `Create a standalone pad on the PCB. \`pad\` (the shape) is required; sizes and hole dimensions are in mil. ${PCB_COORD_NOTE}
+			description: `Create a standalone pad on the PCB. \`pad\` (the shape) is required; sizes and hole dimensions are in mil. ${EDA41_PAD_WIDTH_NOTE} ${PCB_COORD_NOTE}
 Shapes: ['ELLIPSE'|'OVAL'|'NGON', width, height], ['RECT', width, height, cornerRadius], or ['POLYGON', source] where source is [{x, y}, ...] or a raw L-mode source array. Holes: ['ROUND', diameter] or ['SLOT', width, height]; null or omitted for an SMD pad.
 Examples:
 - SMD pad: layer 1, padNumber "1", pad ['ELLIPSE', 60, 60], hole null.
@@ -297,6 +297,7 @@ Examples:
 - region: layer, ruleType (array of "no_components"/"no_wires"/"no_fills"/"no_pours"/"no_inner_layers"/"follow_region_rule" or 2/5/6/7/8/9), regionName, lineWidth
 Enum names are converted to the numeric values EasyEDA requires. Fill and region results are read back from the board, with notApplied listing any requested value EasyEDA did not keep.
 All types support: primitiveLock
+${EDA41_PAD_WIDTH_NOTE}
 ${PCB_COORD_NOTE}`,
 			inputShape: withDocumentParam({
 				type: z

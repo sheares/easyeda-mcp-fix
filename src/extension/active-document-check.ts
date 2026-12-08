@@ -16,7 +16,11 @@
 //   - getCurrentDocumentInfo() exposes `uuid` (item uuid) and `tabId`
 //     (itemUuid, optionally with an @suffix).
 // We accept an exact tabId match, a match on the pre-@ segment of either
-// field, and we stay PERMISSIVE when the info object lacks both fields
+// field, except that when the request and the active tabId both carry an
+// @suffix (the project) the suffixes must match: copied projects share item
+// uuids, and the switch strips the suffix before opening, so asking for a
+// closed copy's page lands on the open project's page of the same uuid
+// (seen on EasyEDA Pro 4.1.126, 8 Dec 2026). We stay PERMISSIVE when the info object lacks both fields
 // (older EDA Pro builds, lib editors that do not surface identity) — a
 // missing signal must not break every routed request, it just skips the
 // guard with a note the caller can log.
@@ -35,6 +39,11 @@ export type ActiveDocumentCheck =
 function preAt(value: string): string {
 	const at = value.indexOf('@');
 	return at === -1 ? value : value.slice(0, at);
+}
+
+function postAt(value: string): string {
+	const at = value.indexOf('@');
+	return at === -1 ? '' : value.slice(at + 1);
 }
 
 export function checkActiveDocument(
@@ -57,6 +66,13 @@ export function checkActiveDocument(
 	}
 
 	const requestedBase = preAt(requested);
+	const requestedSuffix = postAt(requested);
+	if (tabId !== undefined && requestedSuffix && postAt(tabId) && postAt(tabId) !== requestedSuffix && preAt(tabId) === requestedBase) {
+		return {
+			ok: false,
+			reason: `requested document ${JSON.stringify(requested)} but the active document is ${JSON.stringify(tabId)} (same item, another project)`,
+		};
+	}
 
 	if (tabId !== undefined && (tabId === requested || preAt(tabId) === requestedBase)) {
 		return { ok: true };

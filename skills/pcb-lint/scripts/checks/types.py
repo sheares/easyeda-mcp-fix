@@ -327,8 +327,52 @@ def annular_ring_mil(outer_mil: float, hole_mil: float) -> float:
     return (outer_mil - hole_mil) / 2.0
 
 
+_MIL_PER_MM = 1 / 0.0254
+_EDA41_ROUNDING_MIL = 2.5  # EasyEDA rounds that mm width (to 0.01 mm seen; allow 0.06 mm)
+_EDA41_MAX_MM = 13.0  # widths seen in mm were 1.0 to 2.7; a real pad this many mil wide can't carry a hole
+
+
+def fix_eda41_tht_pad(pad: dict) -> dict:
+    """Undo EasyEDA Pro 4.1's mm width on through-hole round and oval pads.
+
+    EasyEDA Pro 4.1.126 (pro-pcb 4.1.101, the pad getter `gQ`) reports a
+    multi-layer (layer 12) ELLIPSE or OVAL pad as [shape, width, height] with
+    the width in mm and the height in mil: a 2.7 mm mounting-hole pad comes
+    back as ["ELLIPSE", 2.7, 106.3], with its hole as ["ROUND", 106.2992].
+    RECT and single-layer pads, holes and positions are in mil as before.
+
+    The width is converted back only when it is under 13 (mm), smaller than
+    the pad's own hole, and the converted width is not. So a pad from a
+    build that reports mil passes through unchanged, including a faulty one
+    narrower than its hole (30 mil on a 35 mil slot stays 30 for PCB-08 to
+    flag). Returns a copy with the width in mil and `_widthFromMm` set, or
+    the pad itself.
+    """
+    geom = pad.get("pad")
+    hole = pad.get("hole")
+    if str(pad.get("layer")) != "12" or not isinstance(geom, list) or len(geom) < 3:
+        return pad
+    if geom[0] not in ("ELLIPSE", "OVAL") or not isinstance(geom[1], (int, float)):
+        return pad
+    if not isinstance(hole, list):
+        return pad
+    hole_dims = [v for v in hole[1:] if isinstance(v, (int, float)) and v > 0]
+    if not hole_dims:
+        return pad
+    hole_min = min(hole_dims)
+    width = float(geom[1])
+    as_mil = width * _MIL_PER_MM
+    if width < _EDA41_MAX_MM and width < hole_min and as_mil >= hole_min - _EDA41_ROUNDING_MIL:
+        fixed = dict(pad)
+        fixed["pad"] = [geom[0], round(as_mil, 4), *geom[2:]]
+        fixed["_widthFromMm"] = width
+        return fixed
+    return pad
+
+
 def pad_annular_ring_mil(pad: dict) -> float | None:
     """Return annular-ring (each side, mil) for a plated THT pad. None if not THT."""
+    pad = fix_eda41_tht_pad(pad)
     hole = pad.get("hole") or []
     if not hole or len(hole) < 2:
         return None

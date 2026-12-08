@@ -244,7 +244,7 @@ skills/
 docs/            student guide, .esch / .epcb / .epro file format reference
   dev-notes/     audit, QA reports and handover work orders
 examples/        working examples using the editing library
-tests/           336 tests (node --test, ts-node) + smoke-bundle.js
+tests/           346 tests (node --test, ts-node) + smoke-bundle.js
 ```
 
 ## Two distinct pieces

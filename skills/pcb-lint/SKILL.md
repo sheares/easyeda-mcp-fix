@@ -36,13 +36,14 @@ If no `mcp__easyeda__*` tools are available at all, the MCP server is not regist
 ## Procedure
 
 1. **Fetch schematic data once** (needed by the SCH checks and by several PCB checks):
-   - `mcp__easyeda__sch_run_drc` → ERC/DRC result
+   - `mcp__easyeda__sch_run_drc` → ERC/DRC result (`{passed, errors, summary, truncated}`; the list is capped at `maxErrors`, `summary.byType` counts everything)
    - `mcp__easyeda__sch_get_all_components` (filter `componentType: "part"`)
    - `mcp__easyeda__sch_get_connectivity` → compact pin-to-net map (one call replaces many per-IC pin fetches)
    - `mcp__easyeda__sch_export_bom` → BOM rows keyed by column
 2. **Fetch PCB data once** (PCB checks):
-   - `mcp__easyeda__pcb_run_drc` (verbose=true) → violation list
+   - `mcp__easyeda__pcb_run_drc` (verbose=true) → an object, `{passed, errors, summary?, truncated?, note?}`; clean is `{passed: true, errors: []}`
    - `mcp__easyeda__pcb_get_all_primitives` for types: via, pad, component, track (track per high-speed net if the config declares any)
+   - **EasyEDA Pro 4.1 pad quirk:** a through-hole (layer 12) ELLIPSE or OVAL pad comes back as `[shape, width_mm, height_mil]` (a 2.7 mm hole pad reads `["ELLIPSE", 2.7, 106.3]`). The saved file and the Gerber are right; only the API getter is wrong. `types.fix_eda41_tht_pad` converts the width back when it is smaller than the pad's own hole; PCB-08, PCB-20 and PCB-21 use it and PCB-13 lists the pads it converted. When you read pad sizes yourself, do the same.
    - `mcp__easyeda__pcb_check_orientation` with `projectFolder` (for PCB-23; run it after the datasheet stash in step 3 so parts can reach "ok")
    - `mcp__easyeda__pcb_check_track_widths` (for PCB-24)
 3. **Datasheets before judgement.** Run `mcp__easyeda__project_fetch_datasheets` with the user's project folder first: it stashes every non-passive part's PDF in `<project>/datasheets/` (cached after the first run) and lists any it could not get. Before reporting any part-related finding (SCH-02, SCH-07, SCH-08, PCB-02, PCB-05, PCB-23), read what that part's datasheet actually says, with `pdftotext -layout` or Read with pages for drawings. Many bypass capacitors are "recommended", not "required". For a part the tool could not fetch, get the PDF by hand (a browser often works) or say plainly that the finding is unverified. Never flag a part from memory alone.
@@ -57,9 +58,11 @@ If no `mcp__easyeda__*` tools are available at all, the MCP server is not regist
 Each check emits zero or more findings. Default severities shown; `strict` mode in config promotes warn to error.
 
 ### SCH-01: ERC clean (error)
-From `sch_run_drc`.
-- `errors` non-empty: **error** "ERC reports N error(s)", with each error's location, net and message as `offending_ids`.
-- `warnings` non-empty: **info** with the same shape.
+From `sch_run_drc`, which has come in three shapes: older builds' `{passed, errors, warnings?}` (every entry in `errors` an error); EasyEDA 3.2.209's counted groups (`{type: "warn", count: 9}`); EasyEDA 4.1's one record per violation (`{type, rule, primitives}`), capped at the tool's `maxErrors` (default 100) with `summary.byType` and `summary.byRule` counting all.
+- Records are split by `type`: error and fatal are errors; warn, warning and info are info; no type, or an unlisted type, is an error.
+- Totals come from `summary.byType` when present, so a capped list still gives the real counts (its `unknown` and any unlisted type count as errors).
+- **error** "ERC reports N error(s)"; **info** "ERC reports N warning(s)" with the counts by rule.
+- `passed: false` with nothing listed (pass/fail-only builds) is an **error**, never a pass.
 
 ### SCH-02: Every IC has local decoupling (warn)
 For each IC (component with `type=="ic"` or any power pin), each power pin's net must contain at least one capacitor.
@@ -142,7 +145,7 @@ Skip with an info finding if the board has no MCU, or the MCU has a factory USB 
 ## Checks: PCB manufacturing (11 checks)
 
 ### PCB-01: PCB DRC clean (error)
-`pcb_run_drc(verbose=true)` returns a list of violations, `[]` if clean. Any violation: **error** with the count.
+`pcb_run_drc(verbose=true)` returns `{passed, errors?, summary?, truncated?, note?}` (clean: `{passed: true, errors: []}`); older bridges returned a bare list, `[]` if clean. Any violation: **error** with the count from `summary.total` (the list is capped at `maxErrors`), the first 20 violations and any note. `passed: false` with nothing listed is an **error**; a result that can't be read is reported as not checked, never as clean.
 
 ### PCB-08: Annular ring on plated holes (error)
 Vias `(diameter - holeDiameter) / 2` and through-hole pads `(min(pad_w, pad_h) - hole) / 2` must meet IPC Class 2 (≥ 5 mil) or Class 3 (≥ 6 mil, set `class` in config). Non-plated pads are skipped.
@@ -154,7 +157,7 @@ Components with designator prefix `TP`. None: info suggesting test points for br
 Components with designator prefix `FID`. None: info that JLCPCB assembly of small prototypes works without them. Some: info reminding three per side, placed asymmetrically.
 
 ### PCB-13: Coordinate sanity (info)
-Any primitive with `|x|` or `|y|` over 1,000,000 mil (about 25 m) means a mm/mil mix-up somewhere. EasyEDA's PCB API works in **mil** (1 mm = 39.37 mil).
+Any primitive with `|x|` or `|y|` over 1,000,000 mil (about 25 m) means a mm/mil mix-up somewhere. EasyEDA's PCB API works in **mil** (1 mm = 39.37 mil). Also lists the through-hole pad widths that came back in mm (EasyEDA 4.1's pad getter) and were converted, so the conversion is never silent.
 
 ### PCB-14: Solder-mask expansion (warn / info)
 Read `solderMaskAndPasteMaskExpansion.{topSolderMask, bottomSolderMask}` on pads. **The unit is 1/100 inch, so 1 unit = 10 mil** (not mm). Convert with `value × 10 = mil` or `value × 0.254 = mm`. Typical expansion is 2 to 5 mil per side, so raw values are usually 0.2 to 0.5; if you compute more than 15 mil you have probably multiplied by 39.37 by mistake.

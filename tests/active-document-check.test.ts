@@ -87,3 +87,20 @@ test('empty-string identity fields are treated as absent', () => {
 	assert.equal(res.ok, true);
 	if (res.ok) assert.ok(res.note);
 });
+
+// Copied projects share item uuids, and the switch strips the project part
+// before opening, so the editor can land on the open project's page of the
+// same uuid (EasyEDA Pro 4.1.126, 8 Dec 2026).
+test('same item in another project fails when both ids name a project', () => {
+	const res = checkActiveDocument(`${UUID_A}@projectClosed`, { uuid: UUID_A, tabId: `${UUID_A}@projectOpen` });
+	assert.equal(res.ok, false);
+	assert.match((res as { reason: string }).reason, /same item, another project/);
+});
+
+test('same item, same project passes', () => {
+	assert.equal(checkActiveDocument(`${UUID_A}@projectOpen`, { uuid: UUID_A, tabId: `${UUID_A}@projectOpen` }).ok, true);
+});
+
+test('a bare request still matches a tab in any project', () => {
+	assert.equal(checkActiveDocument(UUID_A, { uuid: UUID_A, tabId: `${UUID_A}@projectOpen` }).ok, true);
+});

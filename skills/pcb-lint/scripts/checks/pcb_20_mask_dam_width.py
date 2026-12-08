@@ -50,7 +50,7 @@ import math
 from typing import Any
 
 from .base import Check, Finding, register
-from .types import Layer, MIL_TO_MM, MM_TO_MIL, mask_raw_is_ambiguous, mask_raw_to_mm
+from .types import Layer, MIL_TO_MM, MM_TO_MIL, fix_eda41_tht_pad, mask_raw_is_ambiguous, mask_raw_to_mm
 
 # Default threshold (JLCPCB green 1 oz, 2026-08-09).
 _DEFAULT_MIN_DAM_MM = 0.10
@@ -76,7 +76,9 @@ def _pad_dims(pad: dict) -> tuple[float, float]:
 
     For ELLIPSE / round pads the bbox equals diameter × diameter.
     If geometry is missing, returns (0, 0).
+    EasyEDA Pro 4.1's mm width on through-hole round and oval pads is undone first.
     """
+    pad = fix_eda41_tht_pad(pad)
     pad_geom = pad.get("pad") or []
     dims = [v for v in pad_geom[1:] if isinstance(v, (int, float))]
     if len(dims) >= 2:

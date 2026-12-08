@@ -161,24 +161,65 @@ Previously noted here: pcb-lint's SCH-01 (`skills/pcb-lint/scripts/checks/sch_01
 capped by `maxErrors`, so it would report "100 error(s)" for 156 warnings. It should split by `type` and count from
 `summary.byType`.
 
+### pcb-lint against 4.1 payloads (same day, later)
+
+A replay of the routed 2-layer board's saved lint payloads, with the parts 4.1 returns differently swapped in from
+live read-only calls, found three conflicts. All three are fixed in `skills/pcb-lint` (22 new tests in
+`tests/test_eda41_payloads.py`; 215 pass; planted faults caught).
+
+| What 4.1 (or the bridge) returns | Effect before the fix | Fix |
+|---|---|---|
+| `pcb_run_drc`: an object, `{passed: true, errors: []}` on a clean board (the bridge's shape since 1.7.0, not new in 4.1) | PCB-01 crashed on it (it sliced a dict) and was skipped; sessions had been saving `[]` by hand | PCB-01 reads the object, the old list and pass/fail-only results; counts from `summary.total`; a failed DRC with nothing listed, or an unreadable result, is an error |
+| Through-hole (layer 12) ELLIPSE and OVAL pads: `pad` is `[shape, width_mm, height_mil]` (a 2.7 mm hole pad reads `["ELLIPSE", 2.7, 106.3]`). pro-pcb 4.1.101's getter `gQ` converts the width with no unit. RECT and single-layer pads, holes and positions are still mil; the saved file and Gerber are right | PCB-08 flagged 13 false annular-ring errors; PCB-21 would place such a pad about its own width further from the edge than it is (a false pass); PCB-20 sized it wrong | `types.fix_eda41_tht_pad` converts the width back when it is under 13, smaller than the pad's own hole, and the converted width is not, so it stops by itself once EasyEDA fixes the getter and leaves a faulty mil pad narrower than its hole for PCB-08 to flag. PCB-08, PCB-20 and PCB-21 use it; PCB-13 lists the converted pads |
+| Schematic DRC: `{passed: false}` with nothing listed; `byType` keys other than warn and info | SCH-01 passed a failed ERC; unlisted types past the cap were not counted | Both now errors |
+
+With the fixes the replay on 4.1 payloads equals the 3.2.209 replay, plus one PCB-13 info line naming the 17
+converted pads. The bridge passes `getAll` through untouched, so any other reader of pad sizes on 4.1 sees the mm
+width too. Also seen: `pcb_export_to_file` with format `pick_and_place` and no `fileType` now gives an .xlsx (3.2.209:
+a UTF-16 tab CSV); `fileType: "csv"` gives the same CSV as before, byte for byte.
+
+### v1.8.1 (same day): the Fable review's fixes
+
+After a second QA pass (`QA-REPORT-2026-12-08.md`, "Second pass"), on the owner's "go":
+
+| Finding | Fix |
+|---|---|
+| F1: the pad fix also fired on mil builds for a pad narrower than its hole, hiding a negative ring | Converted only when the width is also under 13 (every mm width seen was 1.0 to 2.7) |
+| F2: every routed request (writes included) matched the active document on the item uuid only, so a write to a closed copy's page edited the open project's page of the same uuid | `checkActiveDocument` (`src/extension/active-document-check.ts`) now requires the project part to match when both the request and the active tab id carry one; `editor_open_document` uses the same rule. Extension change, hence 1.8.1 and a re-import |
+| F3, F4 | Test comment (a footprint tab id is `footprint@project`); "about 1.4 s" (8 reads, 200 ms apart). The landing check still passes when the active document cannot be read (no document, a read that throws, a disconnect), as the per-request check does |
+| F5 | jlc_preview_check (private copy of pcb-lint): first sheet in the workbook's order, rows padded to the header, phonetic hints left out |
+| F8 | `pcb_get_all_primitives`, `pcb_get_primitives_by_id`, `pcb_create_pad` and `pcb_modify_primitive` say that 4.1 reports a through-hole round or oval pad's width in mm |
+
+346 tests; build and smoke pass; planted faults caught (project rule off: 2 tests fail; old pad rule: 2; old xlsx
+reader: 4).
+
+Live on 4.1.126 after the owner re-imported the 1.8.1 `.eext` (hmac-v1 verified both ways, no version mismatch): a
+read routed to a closed copy's schematic page (`page@closedCopy`, while the original project was open) is refused
+with "same item, another project"; before the re-import the same call returned the open project's parts. The open
+project's own page and its PCB (DRC) work as before.
+
 ## Open
 
 - ODB++ export not tested live on 4.1.
 - PCB DRC: when EasyEDA could not assemble some results (`failedItems > 0`) and no group has violations, verbose DRC
   returns `[]` and the bridge reports `passed: true` (static read; not seen live, and not known whether it is new).
+- The bridge could undo the 4.1 through-hole pad width itself (version-free, the same rule as pcb-lint) so every
+  reader gets mil; not done.
 - Ready-waits are now active: each document switch or library open can wait up to 6 s for a slow document.
 
 ## Picking this up
 
-State (8 Dec 2026): 1.8.0 installed and running live on 4.1.126; the read-only re-test passed (table above) and
-hmac-v1 verifies again. Committed and pushed on the owner's word (branch `feat/eda-4.1.126`); not merged, tagged or
-released.
+State (8 Dec 2026): 1.8.1 installed and running live on 4.1.126; hmac-v1 verifies both ways; the read-only re-tests
+passed (tables above). 1.8.0 committed as `d6c8e99`, 1.8.1 (the open-document fix, the routed-request project
+rule, the pcb-lint 4.1 fixes, both QA passes) on top of it, branch `feat/eda-4.1.126`, both on the owner's word; not
+merged, tagged or released. QA: `QA-REPORT-2026-12-08.md`, ship with risks.
 
 Next, each only on the owner's word:
 
-1. Test the board-changing paths on a throwaway copy: forced import (backup SHA returned), auto-job start, status,
+1. Decide QA items 2 and 3 and the first pass's remaining minors (4 to 10).
+2. Test the board-changing paths on a throwaway copy: forced import (backup SHA returned), auto-job start, status,
    log and cancel on the job path.
-2. Merge, tag and release as in the 3.2.209 note (gitleaks on the release zip and `.eext`, with a planted positive
+3. Merge, tag and release as in the 3.2.209 note (gitleaks on the release zip and `.eext`, with a planted positive
    control).
 
 Traps:
@@ -186,3 +227,5 @@ Traps:
 - Test fixtures and these notes stay synthetic: no real board names, parts or designators in this public repo.
 - One EasyEDA call at a time; never run exports, saves or DRC in parallel.
 - `pcb_import_changes` with `force` now changes the board on 4.1. Only on a copy, and only with a backup.
+- A planted fault restored within the same second at the same file size leaves Python's cached bytecode stale, so
+  the tests keep running the planted code: delete `__pycache__` (or run with `-B`) after restoring.

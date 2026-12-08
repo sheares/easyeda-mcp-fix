@@ -60,7 +60,7 @@ class MCPClient:
     # --- Schematic ---
 
     def sch_run_drc(self, document: str) -> dict:
-        """Real shape: {passed: bool, errors: list[dict]}. Warnings key not present on all builds."""
+        """{passed, errors, summary?, truncated?, note?}. errors: legacy entries, 3.2.209 counted groups, or 4.1 per-violation records {type, rule, primitives}, capped at maxErrors."""
         return self._call_with_retry("sch_run_drc", document=document)
 
     def sch_get_all_components(
@@ -116,8 +116,8 @@ class MCPClient:
 
     # --- PCB (Phase 2) ---
 
-    def pcb_run_drc(self, document: str, *, verbose: bool = True) -> list[dict]:
-        """Returns list of violation dicts, or [] if clean."""
+    def pcb_run_drc(self, document: str, *, verbose: bool = True) -> Any:
+        """{passed, errors?, summary?, truncated?, note?} (bridge 1.7.0+); older bridges: a list, [] if clean."""
         return self._call_with_retry("pcb_run_drc", document=document, verbose=verbose)
 
     def pcb_get_design_rules(self, document: str) -> dict:
