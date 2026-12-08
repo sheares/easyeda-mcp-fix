@@ -20,7 +20,8 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { IncomingMessage } from 'http';
 import { createServer as createNetServer, type Socket as NetSocket } from 'node:net';
 import { mkdir, unlink, writeFile, chmod } from 'node:fs/promises';
-import { statSync, fstatSync, copyFileSync, ftruncateSync } from 'node:fs';
+import { statSync, fstatSync, copyFileSync, ftruncateSync, mkdirSync, chmodSync, writeFileSync } from 'node:fs';
+import { dirname, join as joinPath } from 'node:path';
 import { createConnection } from 'node:net';
 import { randomBytes, createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import {
@@ -31,6 +32,9 @@ import {
 	stateDir,
 	wsPort,
 	wsTokenPath,
+	wsTokenMirrorPath,
+	edaAppDataBase,
+	edaAppNameFromUserAgent,
 	idleExitSeconds,
 	extensionRequestTimeoutMs,
 	type ClientToDaemon,
@@ -84,6 +88,37 @@ function isAllowedOrigin(origin: string | undefined): boolean {
 const WS_AUTH_REQUIRED = process.env.EDA_WS_AUTH === 'require';
 const WS_AUTH_TIMEOUT_MS = 15_000;
 let wsAuthToken: string | null = null;
+
+// Token mirrors for EasyEDA 4.1's file-read sandbox (protocol.ts explains).
+// Written for each EasyEDA app data folder that exists, rewritten before every
+// challenge (EasyEDA may clear its cache), removed at shutdown.
+const wsTokenMirrors = new Set<string>();
+
+// Synchronous on purpose: it runs inside the WS connection handler, and the
+// challenge must still go out before the extension is registered (the
+// extension holds requests that follow a challenge until it has a verdict).
+function writeTokenMirror(appName: string): string | undefined {
+	const base = edaAppDataBase();
+	if (!base || !wsAuthToken) return undefined;
+	const appDir = joinPath(base, appName);
+	try {
+		if (!statSync(appDir).isDirectory()) return undefined;
+	} catch {
+		return undefined; // EasyEDA (this edition) is not installed for this user
+	}
+	const mirror = wsTokenMirrorPath(appDir);
+	try {
+		mkdirSync(dirname(mirror), { recursive: true, mode: 0o700 });
+		chmodSync(dirname(mirror), 0o700);
+		writeFileSync(mirror, wsAuthToken, { mode: 0o600 });
+		chmodSync(mirror, 0o600);
+		wsTokenMirrors.add(mirror);
+		return mirror;
+	} catch (err) {
+		log(`Could not write the ws-token mirror ${mirror}:`, err);
+		return undefined;
+	}
+}
 
 function tokenMatches(candidate: string): boolean {
 	if (!wsAuthToken) return false;
@@ -644,7 +679,11 @@ function startWebSocketServer(): Promise<void> {
 			// wrong one always closes (see the C4 note above). scheme+serverNonce
 			// upgrade the exchange to hmac-v1 mutual auth (D1); an old .eext
 			// ignores them and answers with the raw token (legacy path above).
-			ws.send(JSON.stringify({ type: 'auth.challenge', tokenPath: wsTokenPath(), scheme: AUTH_SCHEME_HMAC_V1, serverNonce }));
+			// EasyEDA 4.1 can only read the token inside its own app data folder,
+			// so point the extension at the mirror there when one could be written
+			// (3.2 reads either); otherwise at the state-dir copy, as before.
+			const mirror = writeTokenMirror(edaAppNameFromUserAgent(req.headers['user-agent']));
+			ws.send(JSON.stringify({ type: 'auth.challenge', tokenPath: mirror ?? wsTokenPath(), scheme: AUTH_SCHEME_HMAC_V1, serverNonce }));
 
 			if (WS_AUTH_REQUIRED && !authed) {
 				// Quarantine: not registered, no request routing, until the token
@@ -848,6 +887,7 @@ function shutdown(code: number): void {
 		// leaving a stale socket/pid file that costs every restart an
 		// EADDRINUSE → probe → unlink → rebind cycle.
 		const files = usesNamedPipe() ? [pidPath(), wsTokenPath()] : [socketPath(), pidPath(), wsTokenPath()];
+		files.push(...wsTokenMirrors);
 		void Promise.allSettled(files.map((f) => unlink(f)))
 			.then(() => process.exit(code));
 	};

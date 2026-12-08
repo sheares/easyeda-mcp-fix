@@ -176,6 +176,7 @@ All knobs are daemon/server side; the extension has no environment access.
 | `EDA_BRIDGE_STATE_DIR` | `~/.easyeda-mcp` | State dir (UDS socket, pid file, ws-token, bridge.log). On Windows the socket is a named pipe, `\\.\pipe\easyeda-mcp-bridge-<hash of this dir>` |
 | `EDA_WS_PORT` | `16168` | Daemon WS port. The extension always dials 16168 (it cannot see env vars), so changing this strands it: test use only |
 | `EDA_WS_AUTH` | unset | `require` refuses WS connections that do not prove token knowledge |
+| `EDA_APP_DATA_BASE` | `~/.config` (Windows `~/AppData/Local`) | Folder holding EasyEDA's app data folders. EasyEDA Pro 4.1 only lets an extension read files inside its own folders, so the daemon also writes the ws-token to `<this>/EasyEDA-Pro/cache.model.2/.easyeda-mcp/ws-token` (`LCEDA-Pro` for the China edition; 0600 in a 0700 folder, rewritten at every challenge, removed at exit) and points the extension there. Tests only; with a custom `EDA_BRIDGE_STATE_DIR` there is no copy unless this is set |
 | `EDA_WS_ALLOW_ALL_ORIGINS` | unset | `1` disables the WS Origin allowlist. Debugging escape hatch only; the daemon logs a loud warning at startup and `server_info` reports it |
 | `EDA_BRIDGE_IDLE_EXIT_SEC` | `5` | Daemon exits this many seconds after the last MCP client disconnects (`0` = immediate) |
 | `EDA_BRIDGE_DAEMON_ENTRY` | `dist/bridge-daemon/index.js` | Daemon entry override (tests point it at the .ts source) |
@@ -243,7 +244,7 @@ skills/
 docs/            student guide, .esch / .epcb / .epro file format reference
   dev-notes/     audit, QA reports and handover work orders
 examples/        working examples using the editing library
-tests/           313 tests (node --test, ts-node) + smoke-bundle.js
+tests/           336 tests (node --test, ts-node) + smoke-bundle.js
 ```
 
 ## Two distinct pieces
@@ -301,6 +302,9 @@ Two tool families are worth calling out for high-throughput workflows:
   own 15-minute ceiling. Treat the result as a draft. On 3.2.209 the
   autorouter ignored net-class track widths and left DRC faults behind,
   so check widths per net class and run DRC after rebuilding the pours.
+  EasyEDA Pro 4.1 serves the job API (v1.8.0 reads its log snapshot):
+  progress and cancel work, and a cancel discards geometry the job has
+  not committed yet.
 - **`pcb_check_track_widths`** (v1.7.3) checks every copper track's
   width against the track rule its net gets (its own, its differential
   pair's, its net class's, else the board default), from the project
@@ -308,6 +312,9 @@ Two tool families are worth calling out for high-throughput workflows:
   class's default width is flagged for review, with the net's copper
   fills counted. On 3.2.209 EasyEDA's own DRC did not report tracks
   below their class minimum, so run this after any routing.
+- **`sch_run_drc`** (v1.8.0) caps its list at `maxErrors` (default 100)
+  and counts every finding by type and by rule. EasyEDA Pro 4.1 returns
+  one record per violation; 3.2.209 returned counted categories.
 - **`pcb_run_drc`** gives a compact result when a board has violations:
   a summary counting every violation by category and kind, then at most
   `maxErrors` (default 100) short violation records, rarest kinds first.

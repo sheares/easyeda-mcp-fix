@@ -41,17 +41,24 @@ const ExportFormat = z.enum([
 // silently ignored or rejected by the EasyEDA runtime.
 const OPTIONS_HINT = `Most formats accept extra options forwarded as-is to the underlying EasyEDA \
 getXxxFile call. Common ones (unit values are the literal strings "mm" / "inch" / "mil"):
-  gerber:        { unit: "mm" | "inch", colorSilkscreen, digitalFormat: {integerNumber, decimalNumber}, other: {metallicDrillingInformation, nonMetallicDrillingInformation, drillTable, flyingProbeTestingFile}, layers: [{layerId, isMirror}], objects: [...] }
+  gerber:        { unit: "mm" | "inch", colorSilkscreen, digitalFormat: {integerNumber, decimalNumber}, other: {metallicDrillingInformation, nonMetallicDrillingInformation, drillTable, flyingProbeTestingFile}, layers: [{layerId, isMirror, fileName?, layerName?}], objects: [...] }
   odbplus:       { unit: "inch", otherData: {metallizedDrilledHoles, nonMetallizedDrilledHoles, drillTable, flyingProbeTestFile}, layers: [{layerId, mirror}], objects: [{objectName}] }
   pick_and_place:{ unit: "mm" | "mil" }
   3d:            { element: [...], modelMode: "Outfit" | "Parts", autoGenerateModels }
   bom:           { template, filterOptions, statistics, property, columns }
   dxf:           { layers: [{layerId, mirror}], objects: [...] }
-Omit options to get sensible defaults. For gerber and odbplus, omitting \`layers\` exports
-every layer in use that is a copper (signal or plane), silkscreen, solder-mask or paste-mask
-layer, plus the board outline. Layers that are in use but hidden in the editor are still
-included; unused layers and assembly/document layers are not — unlike EasyEDA's raw default which silently drops inner
-copper even on 4L+ boards.
+Omit options to get sensible defaults. For gerber and odbplus, omitting \`layers\`
+exports every layer in use that is a copper (signal or plane), silkscreen, solder-mask or
+paste-mask layer, plus the board outline. Layers that are in use but hidden in the editor are
+still included; unused layers and assembly/document layers are not (unlike EasyEDA's raw
+default on 3.2.209, which silently dropped inner copper even on 4L+ boards).
+For gerber the bridge also fills in each entry's fileName and layerName (for example
+Gerber_TopLayer, Gerber_InnerLayer1; EasyEDA Pro 4.1 needs them and fails with no file
+without them), keeps any you set, and appends the drill drawing layer (56) when absent.
+An explicit \`layers: []\` is passed through untouched and gives EasyEDA's own default layer
+set, which works on every build. If EasyEDA returns no file the error lists the usual causes
+(on 4.1+, notably a project whose cloud history is not synced). ODB++ layers are passed as
+given and are untested on 4.1.
 
 CAUTION: options keys cannot override the top-level document/instance_id routing fields —
 those always take precedence to prevent accidental cross-document export.`;

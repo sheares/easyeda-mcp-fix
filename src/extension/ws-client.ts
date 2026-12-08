@@ -22,6 +22,7 @@ import { normalizePcbParams } from './handlers/pcb-params';
 import { validateAuthTokenPath } from './auth-path-validator';
 import { checkActiveDocument } from './active-document-check';
 import { waitForDocumentReady } from './ready-wait-eda';
+import { switchToDocument } from './switch-document-eda';
 import { buildExtensionAuthAnswer, daemonMacMessage, hmacSha256Hex } from '../bridge-daemon/auth-mac';
 import { createRequestQueue } from './request-queue';
 import { allowsRequests, createVerificationGate, type VerificationGate } from './daemon-verification';
@@ -296,34 +297,6 @@ const requestQueue = createRequestQueue({
 
 function enqueueRequest(task: (isForceReleased: () => boolean) => Promise<void>): void {
 	requestQueue.enqueue(task);
-}
-
-async function switchToDocument(document: string): Promise<unknown> {
-	const [itemUuid, suffix] = document.split('@');
-	if (!suffix) {
-		return eda.dmt_EditorControl.openDocument(itemUuid);
-	}
-	const tree: any = await eda.dmt_EditorControl.getSplitScreenTree();
-	let doctype: number | undefined;
-	(function walk(node: any): void {
-		if (doctype !== undefined) return;
-		if (node?.tabs) {
-			for (const t of node.tabs) {
-				if (t.tabId === document) {
-					doctype = t.data?.doctype;
-					return;
-				}
-			}
-		}
-		if (node?.children) for (const c of node.children) walk(c);
-	})(tree);
-	if (doctype === 2) {
-		return eda.lib_Symbol.openInEditor(itemUuid, suffix);
-	}
-	if (doctype === 4) {
-		return eda.lib_Footprint.openInEditor(itemUuid, suffix);
-	}
-	return eda.dmt_EditorControl.openDocument(itemUuid);
 }
 
 function handleMessage(extensionUuid: string, event: MessageEvent<any>): void {

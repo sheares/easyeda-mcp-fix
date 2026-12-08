@@ -10,6 +10,10 @@
 //   individual violations (schematic DRC, 3.2.209: [{type:'warn',count:4}]).
 //   The 0.4.27 types say so too: the top-level length is the number of
 //   categories, not the number of errors.
+// - per-violation records (schematic DRC, 4.1:
+//   {type:'warn'|'error', rule:'NETOBJECTONGRID', primitives:[{primitiveId,
+//   sheet, name}]}): one entry per violation, capped by maxErrors, with
+//   summary.byRule counting them per rule name.
 // - a nested tree {name, list: [{name, list: [violation, ...]}]} (PCB DRC with
 //   violations, 3.2.209): category ("Clearance Error"), then kind ("Copper
 //   Region(Filled) to Track"), then the violations, each about 2 KB of
@@ -28,6 +32,8 @@ export interface DrcSummary {
 	byType: Record<string, number>;
 	/** Nested tree only: totals keyed by "category › kind". */
 	byKind?: Record<string, number>;
+	/** Per-violation records only: totals keyed by the record's `rule` name. */
+	byRule?: Record<string, number>;
 }
 
 /** One violation from the nested tree, cut down to what a reader needs. */
@@ -53,7 +59,7 @@ export interface NormalisedDrc {
 }
 
 const BOOLEAN_NOTE = 'This EDA Pro build returned only a pass/fail boolean (upstream pro-api-sdk issue #27); per-violation detail is unavailable here. Check the DRC panel in the EasyEDA UI for specifics.';
-const STALE_POUR_NOTE = 'Most violations are copper pour fill against tracks, vias or holes. That is what stale pours look like after routing changed: rebuild every pour in EasyEDA (the API rebuild is broken on 3.2.209) and run DRC again before reading the rest.';
+const STALE_POUR_NOTE = 'Most violations are copper pour fill against tracks, vias or holes. That is what stale pours look like after routing changed: rebuild every pour in EasyEDA (the API rebuild is unreliable: on 3.2.206 it failed for API-made pours, and pro-api 0.3.99 on EasyEDA Pro 4.1 does not rebuild plane layers) and run DRC again before reading the rest.';
 const GROUPED_NOTE = 'EasyEDA grouped the results: each entry in errors is a category with a count, not a single violation. summary.total is the real number of findings; passed is false for warnings too. Open the DRC panel in EasyEDA for the individual items.';
 
 function entryCount(entry: unknown): number {
@@ -81,7 +87,14 @@ export function summariseDrcEntries(entries: readonly unknown[]): DrcSummary {
 		const type = entryType(entry);
 		byType[type] = (byType[type] ?? 0) + n;
 	}
-	return { entries: entries.length, total, byType };
+	const summary: DrcSummary = { entries: entries.length, total, byType };
+	const byRule: Record<string, number> = {};
+	for (const entry of entries) {
+		const rule = entry && typeof entry === 'object' ? (entry as { rule?: unknown }).rule : undefined;
+		if (typeof rule === 'string' && rule.length > 0) byRule[rule] = (byRule[rule] ?? 0) + entryCount(entry);
+	}
+	if (Object.keys(byRule).length > 0) summary.byRule = byRule;
+	return summary;
 }
 
 /** True when the entries look like the grouped tree (every entry carries a numeric count). */
@@ -180,16 +193,18 @@ export function normaliseDrcResult(result: unknown, verboseRequested = true, max
 		const groupSize = (v: DrcViolation) => summary.byKind![v.kind ? `${v.category} › ${v.kind}` : v.category];
 		const ordered = violations.map((v, i) => ({ v, i })).sort((a, b) => groupSize(a.v) - groupSize(b.v) || a.i - b.i).map((x) => x.v);
 		const out: NormalisedDrc = { passed: violations.length === 0, errors: ordered.slice(0, cap), summary };
-		if (violations.length > cap) out.truncated = { shown: cap, total: violations.length, hint: 'Raise maxErrors to see more, or fix the largest group in summary.byKind first.' };
+		if (violations.length > cap) out.truncated = { shown: cap, total: violations.length, omitted: violations.length - cap, hint: 'Raise maxErrors to see more, or fix the largest group in summary.byKind first.' };
 		if (looksLikeStalePours(violations)) out.note = STALE_POUR_NOTE;
 		return out;
 	}
 	if (Array.isArray(result)) {
-		const out: NormalisedDrc = { passed: result.length === 0, errors: result };
+		const cap = Math.max(0, Math.floor(maxErrors));
+		const out: NormalisedDrc = { passed: result.length === 0, errors: result.length > cap ? result.slice(0, cap) : result };
 		if (result.length > 0) {
 			out.summary = summariseDrcEntries(result);
 			if (isGrouped(result)) out.note = GROUPED_NOTE;
 		}
+		if (result.length > cap) out.truncated = { shown: cap, total: result.length, omitted: result.length - cap, hint: 'Raise maxErrors to see more; summary.byRule and summary.byType count every finding.' };
 		return out;
 	}
 	return result;

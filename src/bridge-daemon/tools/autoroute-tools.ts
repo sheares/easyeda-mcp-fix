@@ -11,7 +11,7 @@ import * as ANN from './annotations';
 const EXPERIMENTAL = 'EXPERIMENTAL: try it on a copy of the board first.';
 
 const MODES = `The response's mode says how the job runs:
-- "job": EasyEDA's own job API, with progress, cancel and partial results.
+- "job": EasyEDA's own job API, with progress, cancel and partial results (EasyEDA Pro 4.1 serves it).
 - "blocking-fallback": the host does not serve the job API (EasyEDA Pro 3.2.209 does not, although its scripting runtime lists it), so the bridge runs EasyEDA's blocking call in the background behind the same tools. Status has emulated: true and progress null until it finishes; it cannot be cancelled; EasyEDA's fixed 15-minute ceiling applies and commits nothing if it runs out. While it runs, EasyEDA may be slow to answer other calls, so poll status (answered by the extension itself) rather than reading the board.`;
 
 const FOLLOW_UP = 'Poll pcb_get_auto_job_status with the returned jobId until state is completed, failed or canceled; read pcb_get_auto_job_log for detail. When it completes, rebuild the pours, check the result (pcb_check_track_widths, then pcb_run_drc) and save with pcb_save.';
@@ -71,7 +71,7 @@ ${MODES}`,
 		{
 			name: 'pcb_get_auto_job_status',
 			annotations: ANN.READ_ONLY,
-			description: `Get the state of an autoroute or auto-layout job: { jobId, state: queued | running | completed | canceled | failed, progress: 0-100, error?: { code, message }, partial?: whether intermediate results were committed }. An emulated job (mode "blocking-fallback") adds emulated: true, elapsedMs and, once finished, EasyEDA's result (for routing: totalNetsCount, successNetsCount, failedNets, duration); its progress is null while running. A completed job adds next: the checks to run before trusting the result. ${EXPERIMENTAL}`,
+			description: `Get the state of an autoroute or auto-layout job: { jobId, state: queued | running | completed | canceled | failed, progress: 0-100, error?: { code, message }, partial?: whether intermediate results were committed }. An emulated job (mode "blocking-fallback") adds emulated: true, elapsedMs and, once finished, EasyEDA's result (for routing: totalNetsCount, successNetsCount, failedNets, duration; fields EasyEDA did not send are absent, not zero); its progress is null while running. On the job path a result's traces and vias arrays are replaced by traceCount and viaCount. A completed job adds next: the checks to run before trusting the result. ${EXPERIMENTAL}`,
 			inputShape: withDocumentParam({
 				jobId: z.string().describe('From pcb_autoroute_start or pcb_autolayout_start'),
 			}),
@@ -85,7 +85,7 @@ ${MODES}`,
 		{
 			name: 'pcb_get_auto_job_log',
 			annotations: ANN.READ_ONLY,
-			description: `Get the log of an autoroute or auto-layout job, as entries { at (ms timestamp), level: info | warn | error, code?, message }. ${EXPERIMENTAL}`,
+			description: `Get the log of an autoroute or auto-layout job. An emulated job gives an array of entries { at (ms timestamp), level: info | warn | error, code?, message }. On EasyEDA Pro 4.1+ the job API gives a snapshot { logs, progress?, counts? }: counts holds the number of routed traces and vias so far (the geometry itself is not returned), left out when EasyEDA sent none. ${EXPERIMENTAL}`,
 			inputShape: withDocumentParam({
 				jobId: z.string().describe('From pcb_autoroute_start or pcb_autolayout_start'),
 			}),
@@ -95,7 +95,7 @@ ${MODES}`,
 		{
 			name: 'pcb_cancel_auto_job',
 			annotations: ANN.WRITE_MODIFY,
-			description: `Cancel a running autoroute or auto-layout job. Returns { cancelRequested }. Routing already committed may stay on the board: check pcb_get_auto_job_status (partial) and restore from the start call's backup SHA if needed. An emulated job (mode "blocking-fallback") cannot be cancelled: the answer is cancelRequested false with a note. ${EXPERIMENTAL}`,
+			description: `Cancel a running autoroute or auto-layout job. Returns { cancelRequested }. On the job path (EasyEDA Pro 4.1) EasyEDA commits geometry only when a job finishes normally, so a cancel discards it and the board stays as it was; on other builds routing already committed may stay on the board: check pcb_get_auto_job_status (partial) and restore from the start call's backup SHA if needed. An emulated job (mode "blocking-fallback") cannot be cancelled: the answer is cancelRequested false with a note. ${EXPERIMENTAL}`,
 			inputShape: withDocumentParam({
 				jobId: z.string().describe('From pcb_autoroute_start or pcb_autolayout_start'),
 			}),

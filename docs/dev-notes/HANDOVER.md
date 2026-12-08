@@ -23,6 +23,10 @@ Key commands: `npm run typecheck` (both tsconfigs), `npm test` (49 tests, 4 suit
 > files (latest `QA-REPORT-2026-09-06.md`), each carrying an outcome table.
 > There is deliberately no `PROJECT.md`; QA outcomes are recorded in those
 > dated reports instead. Do not create one.
+> Since then: `LIVE-PASS-2026-10-14.md` (3.2.206) and
+> `EDA-3.2.209-2026-11-05.md` (v1.7.0 to v1.7.3) and
+> `EDA-4.1.126-2026-12-08.md` (v1.8.0 for EasyEDA Pro 4.1.126, the latest;
+> its last section says how to pick the work up).
 
 - Full audit done → `AUDIT.md` (severity-ranked, file:line cites, suggested order of attack).
 - **Verified:** typecheck clean on both configs; all 49 tests pass (35 lib, 14 bridge-daemon).

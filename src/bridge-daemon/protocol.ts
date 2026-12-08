@@ -43,6 +43,49 @@ export function wsTokenPath(): string {
 	return join(stateDir(), 'ws-token');
 }
 
+// EasyEDA Pro 4.1 sandboxes the extension's file reads: the desktop host's
+// readFileSync serves a renderer only paths inside its allow-list (the app's
+// project, library, backup and cache folders, the folders of open projects,
+// and files the user picked in its own dialogs) and refuses ~/.easyeda-mcp
+// ("outside-allowed-roots"). The 3D-model cache under the app data folder is
+// on that list, so the daemon mirrors the per-run token there, in a
+// `.easyeda-mcp` folder, which keeps the path shape the extension's validator
+// requires (parent `.easyeda-mcp`, basename `ws-token`). The app data folder
+// is <home>/.config/<app> on macOS and Linux and <home>/AppData/Local/<app>
+// on Windows (app.js, 4.1.126); <app> is EasyEDA-Pro, or LCEDA-Pro for the
+// China edition. EasyEDA 3.2 has no sandbox and reads the mirror as well.
+export const EDA_APP_NAMES = ['EasyEDA-Pro', 'LCEDA-Pro'] as const;
+
+/**
+ * Folder that holds EasyEDA's app data folders, or undefined when this
+ * daemon must not mirror the token. EDA_APP_DATA_BASE overrides it (tests).
+ * A daemon on a custom EDA_BRIDGE_STATE_DIR (tests, a second setup) mirrors
+ * only with that override, so it can never overwrite the token of the
+ * user's own daemon.
+ */
+export function edaAppDataBase(
+	env: NodeJS.ProcessEnv = process.env,
+	home: string = homedir(),
+	platform: NodeJS.Platform = process.platform,
+): string | undefined {
+	if (env.EDA_APP_DATA_BASE) return env.EDA_APP_DATA_BASE;
+	if (env.EDA_BRIDGE_STATE_DIR) return undefined;
+	return platform === 'win32' ? join(home, 'AppData', 'Local') : join(home, '.config');
+}
+
+/** Token mirror path inside one EasyEDA app data folder. */
+export function wsTokenMirrorPath(appDataDir: string): string {
+	return join(appDataDir, 'cache.model.2', '.easyeda-mcp', 'ws-token');
+}
+
+/**
+ * The app the connecting EasyEDA build runs as, from its User-Agent
+ * ("EasyEDAPro/4.1.126...", "LCEDAPro/..."). Defaults to EasyEDA-Pro.
+ */
+export function edaAppNameFromUserAgent(ua: string | undefined): (typeof EDA_APP_NAMES)[number] {
+	return /LCEDA/i.test(ua ?? '') ? 'LCEDA-Pro' : 'EasyEDA-Pro';
+}
+
 // Browser-extension WS port. Single port now; no more scanning.
 // Picked at 16168 (one above the legacy 15168-15207 scan range) so the
 // new daemon doesn't collide with any stale processes from the old

@@ -1,6 +1,6 @@
 # EasyEDA Pro 3.2.209 and v1.7.0 to v1.7.3 (5 November 2026)
 
-Branch `feat/eda-3.2.209`, uncommitted at the time of writing. Version 1.7.3 in `package.json` and `extension.json`.
+Branch `feat/eda-3.2.209`, committed as `a8fdb9f` and pushed to `sheares` on 5 Nov 2026; not merged to `main`, not tagged, not released. Version 1.7.3 in `package.json` and `extension.json`. The next steps are under "Picking this up" at the end.
 
 ## What changed in EasyEDA
 
@@ -203,4 +203,28 @@ Branch `feat/eda-3.2.209`, uncommitted at the time of writing. Version 1.7.3 in 
   project ready-wait probed again (`unsupported after 1501 ms`, new wording), where 1.7.2's breaker, tripped that
   morning, would have kept it silent.
 - 313 tests; build and smoke pass.
-- Commit, push, tag and release only when Ben says so (public repo: gitleaks first; it is not installed yet).
+- Pushed 5 Nov as `a8fdb9f` on Ben's word, after gitleaks 8.30.1 found no leaks in the staged diff or in any commit
+  (a planted random `ghp_` token fired first, so the scanner was working).
+
+## Picking this up (as of 5 Nov 2026)
+
+State: the branch builds, 313 tests pass, the smoke test passes, and 1.7.3 runs live on EasyEDA Pro 3.2.209. On
+3.2.209 the autoroute tools always take the blocking fallback; their result is a draft to check, not a finished board.
+
+Next, each only on Ben's word:
+
+1. Merge `feat/eda-3.2.209` into `main` (directly or through a pull request on the fork).
+2. Tag `v1.7.3` and build the release zip and `.eext` (`npm run build`; the `.eext` lands in `build/dist/`).
+3. Scan the release zip and the `.eext` with gitleaks before publishing. gitleaks is not installed system-wide:
+   download 8.30.1, verify its checksum, and plant a random `ghp_` + 36-character token as the positive control (the
+   AWS documentation key is allowlisted and does not fire).
+4. Publish the GitHub release.
+
+Traps:
+
+- Never run EasyEDA export, save or DRC calls in parallel; one at a time.
+- A Claude Code session started before a tool's schema changed keeps the old schema. To test a new parameter without
+  restarting, spawn `dist/mcp-server/index.js` with the MCP SDK's stdio client.
+- Test fixtures and these notes stay synthetic: no real board names, parts or designators in this public repo.
+- Not fixable from here (EasyEDA side): the job API and ready-waits are unserved on 3.2.209, the autorouter has no
+  width setting, API pour rebuild is broken, and library `getDocumentSource` hangs.

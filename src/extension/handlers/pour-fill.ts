@@ -8,9 +8,13 @@ import { describeError } from '../diag';
 // On 3.2.206 the per-pour call fails inside EasyEDA for pours created through
 // the API (its own docs say so: the wrapper always sends isLast:false, gets
 // nothing back and reads .length of it), and rebuildCopperRegions is not in
-// the runtime at all. So say plainly what the caller has to do instead.
+// the runtime at all. pro-api 0.3.99 (EasyEDA Pro 4.1) dropped
+// rebuildCopperRegions for good (we call it only behind a typeof check); the
+// per-pour rebuild there returns an array, and plane layers are not rebuilt
+// (the runtime has rebuildPlaneCopperRegions, not used here). So say plainly
+// what the caller has to do instead.
 const REBUILD_FAILED_NOTE =
-	'EasyEDA could not rebuild these pours through its API (on EasyEDA Pro 3.2.206 this happens for pours created through the API). ' +
+	'EasyEDA could not rebuild these pours through its API (seen on EasyEDA Pro 3.2.206 for pours created through the API; the per-pour rebuild also leaves plane layers alone on 4.1+). ' +
 	'Ask the user to rebuild all copper in the PCB editor (Shift+B), then read the board again.';
 
 // The stack trace of an error thrown inside EasyEDA points into its own

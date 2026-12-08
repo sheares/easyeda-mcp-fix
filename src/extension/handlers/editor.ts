@@ -1,4 +1,6 @@
 import { waitForDocumentReady, waitForProjectReady } from '../ready-wait-eda';
+import { switchToDocument } from '../switch-document-eda';
+import { resolveOpenedId } from '../switch-document';
 
 /**
  * Recursively strip keys that are useless to LLMs (e.g. titleBlockData, showTitleBlock).
@@ -72,11 +74,15 @@ export const editorHandlers: Record<string, (params: Record<string, any>) => Pro
 	},
 
 	'editor.openDocument': async (params) => {
-		const opened = await eda.dmt_EditorControl.openDocument(params.documentUuid);
+		// Accepts "itemUuid" or "itemUuid@projectUuid" (4.1 ignores the
+		// suffixed form, so it is stripped; library tabs are handled too).
+		const requested = String(params.documentUuid);
+		const opened = await switchToDocument(requested);
+		const tabId = resolveOpenedId(opened, requested);
 		// Return only once the document can be read, so a follow-up call does
 		// not see it half-loaded. A no-op before 3.2.209.
-		await waitForDocumentReady(params.documentUuid);
-		return opened;
+		await waitForDocumentReady(tabId);
+		return opened ?? tabId;
 	},
 
 	'editor.getOpenTabs': async () => {

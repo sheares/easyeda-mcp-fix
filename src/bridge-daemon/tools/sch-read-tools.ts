@@ -259,10 +259,11 @@ Use the depth parameter (default 2) to automatically trace through $-prefixed ne
 			name: 'sch_run_drc',
 			annotations: ANN.READ_ONLY,
 			description:
-				'Run Design Rule Check (DRC) on the schematic. Returns { passed, errors?, summary?, note? }. On EasyEDA 3.2.209 the schematic result is GROUPED: each entry in "errors" is a category such as { type: "warn", count: 4 }, not a single violation, so read summary.total and summary.byType for the real numbers. passed is false for warnings as well as errors. Older EDA Pro builds report only a pass/fail boolean (upstream pro-api-sdk issue #27); then "errors" is absent and a note says per-violation detail is unavailable.',
+				'Run Design Rule Check (DRC) on the schematic. Returns { passed, errors?, summary?, truncated?, note? }. The result shape depends on the EasyEDA build. EasyEDA Pro 4.1 returns one record per violation, { type: "warn" | "error", rule, primitives: [{ primitiveId, sheet, name }] }; errors lists at most maxErrors of them (default 100; truncated says how many were left out) and summary.byRule counts them per rule name. EasyEDA 3.2.209 returns GROUPED categories such as { type: "warn", count: 4 }, not single violations; a note says so. In both cases summary.total and summary.byType are the real numbers over everything found. passed is false for warnings as well as errors. Older EDA Pro builds report only a pass/fail boolean (upstream pro-api-sdk issue #27); then "errors" is absent and a note says per-violation detail is unavailable.',
 			inputShape: withQueryParams({
 				strict: z.boolean().optional().describe('Whether to run strict DRC checks'),
 				userInterface: z.boolean().optional().describe('Whether to show DRC results in UI'),
+				maxErrors: z.number().int().min(0).max(5000).default(100).describe('Most violations to list (summary always counts them all). Default 100.'),
 			}),
 			handler: async (params) => {
 				const result = await ctx.sendToExtension('sch.drc.check', params);

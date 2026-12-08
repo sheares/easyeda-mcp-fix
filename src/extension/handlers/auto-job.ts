@@ -1,7 +1,7 @@
 // EasyEDA autoroute / auto-layout as jobs. Two paths:
 //
 // 1. The @alpha job model (pcb_Document.startAutoRouting and friends, in the
-//    pro-api 0.3.59 runtime): a start call returns a job handle at once, the
+//    pro-api 0.3.59 runtime; EasyEDA Pro 4.1 serves it, so it takes this path): a start call returns a job handle at once, the
 //    work runs in the background, and getAutoJobStatus reports progress.
 // 2. When the host does not serve that API (EasyEDA Pro 3.2.209: the runtime
 //    has the methods, the host's handler table does not, so every call hangs;
@@ -17,6 +17,7 @@ import { probeOnce, type ProbeOutcome } from '../host-probe';
 import { versionedShared } from '../shared-state';
 import { toAutoRoutingProps, type AutorouteToolParams } from './autoroute-params';
 import { LocalJobStore, type LocalJobKind } from './auto-job-local';
+import { compactJobStatus, normaliseJobLog } from './auto-job-shape';
 
 // Starting, polling and cancelling should all answer at once. A call that
 // does not is an EasyEDA hang, not a slow job.
@@ -133,11 +134,11 @@ export const autoJobHandlers: Record<string, (params: Record<string, any>) => Pr
 		if (store.isLocal(jobId)) {
 			const status = store.status(jobId);
 			if (!status) throw unknownLocalJob(jobId);
-			return status;
+			return compactJobStatus(status);
 		}
 		const status = await timeBoxed(requireMethod('getAutoJobStatus')(jobId), 'getAutoJobStatus');
 		if (status == null) throw new BridgeUserError(`EasyEDA knows no job ${jobId}. Job IDs do not survive an EasyEDA reload.`);
-		return status;
+		return compactJobStatus(status);
 	},
 
 	'pcb.autoJob.cancel': async (params) => {
@@ -162,6 +163,7 @@ export const autoJobHandlers: Record<string, (params: Record<string, any>) => Pr
 			return log;
 		}
 		const log = await timeBoxed(requireMethod('getAutoJobLog')(jobId), 'getAutoJobLog');
-		return Array.isArray(log) ? log : [];
+		// Array on older hosts, { logs, result, progress } on 4.1+.
+		return normaliseJobLog(log);
 	},
 };

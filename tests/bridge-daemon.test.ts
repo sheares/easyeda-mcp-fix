@@ -18,7 +18,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
 import { WebSocket } from 'ws';
 import { daemonMacMessage, extMacMessage } from '../src/bridge-daemon/auth-mac';
-import { socketPath, usesNamedPipe } from '../src/bridge-daemon/protocol';
+import { socketPath, usesNamedPipe, edaAppDataBase, edaAppNameFromUserAgent, wsTokenMirrorPath } from '../src/bridge-daemon/protocol';
+import { validateAuthTokenPath } from '../src/extension/auth-path-validator';
+import { mkdir, stat } from 'node:fs/promises';
 
 const DAEMON_SRC = resolvePath(__dirname, '..', 'src', 'bridge-daemon', 'index.ts');
 
@@ -751,5 +753,102 @@ test('WS auth: EDA_WS_AUTH=require quarantines until the challenge is answered',
 		await client.close();
 	} finally {
 		await h.cleanup();
+	}
+});
+
+
+// EasyEDA 4.1 sandboxes the extension's file reads to the app's own folders,
+// so the daemon mirrors the token into <app data>/<app>/cache.model.2/.easyeda-mcp/.
+test('token mirror: app data base and app name rules', () => {
+	assert.equal(edaAppDataBase({}, '/h', 'darwin'), join('/h', '.config'));
+	assert.equal(edaAppDataBase({}, '/h', 'linux'), join('/h', '.config'));
+	assert.equal(edaAppDataBase({}, '/h', 'win32'), join('/h', 'AppData', 'Local'));
+	// A custom state dir (tests, a second setup) never mirrors without the override.
+	assert.equal(edaAppDataBase({ EDA_BRIDGE_STATE_DIR: '/tmp/x' }, '/h', 'darwin'), undefined);
+	assert.equal(edaAppDataBase({ EDA_BRIDGE_STATE_DIR: '/tmp/x', EDA_APP_DATA_BASE: '/tmp/a' }, '/h', 'darwin'), '/tmp/a');
+	assert.equal(edaAppNameFromUserAgent('Mozilla/5.0 EasyEDAPro/4.1.126.e878aa07 Chrome/136'), 'EasyEDA-Pro');
+	assert.equal(edaAppNameFromUserAgent('Mozilla/5.0 LCEDAPro/4.1.126 Chrome/136'), 'LCEDA-Pro');
+	assert.equal(edaAppNameFromUserAgent(undefined), 'EasyEDA-Pro');
+	// The mirror keeps the shape the extension's validator requires.
+	assert.deepEqual(validateAuthTokenPath(wsTokenMirrorPath(join('/h', '.config', 'EasyEDA-Pro'))), { ok: true });
+});
+
+test('token mirror: challenge points at the mirror inside EasyEDA\'s app folder, and hmac-v1 verifies through it', async () => {
+	const appBase = await mkdtemp(join(tmpdir(), 'easyeda-appdata-test-'));
+	await mkdir(join(appBase, 'EasyEDA-Pro'));
+	await mkdir(join(appBase, 'LCEDA-Pro'));
+	const h = await startDaemon({ env: { EDA_WS_AUTH: 'require', EDA_APP_DATA_BASE: appBase } });
+	try {
+		const client = new MockMcpClient(h.sockPath);
+		await client.ready();
+		const ws = new WebSocket(`ws://127.0.0.1:${h.wsPort}?instanceId=ccdd0088`, {
+			origin: 'https://easyeda.com',
+			headers: { 'user-agent': 'Mozilla/5.0 EasyEDAPro/4.1.126.e878aa07 Chrome/136.0' },
+		});
+		ws.on('message', (data) => {
+			try {
+				const msg = JSON.parse(data.toString());
+				if (msg.method === 'instance.getInfo') {
+					ws.send(JSON.stringify({ id: msg.id, result: { instanceId: 'ccdd0088' } }));
+				}
+			} catch { /* ignore */ }
+		});
+		const challenge = await nextMessage(ws, (m) => m.type === 'auth.challenge');
+		const expected = wsTokenMirrorPath(join(appBase, 'EasyEDA-Pro'));
+		assert.equal(challenge.tokenPath, expected, 'challenge should name the EasyEDA-Pro mirror');
+		const mirrorToken = (await readFile(expected, 'utf8')).trim();
+		const stateToken = (await readFile(join(h.stateDir, 'ws-token'), 'utf8')).trim();
+		assert.equal(mirrorToken, stateToken, 'mirror must hold the same per-run token');
+		assert.match(mirrorToken, /^[0-9a-f]{64}$/);
+		if (process.platform !== 'win32') {
+			assert.equal((await stat(expected)).mode & 0o777, 0o600, 'mirror file 0600');
+			assert.equal((await stat(join(expected, '..'))).mode & 0o777, 0o700, 'mirror folder 0700');
+		}
+		const clientNonce = 'ee'.repeat(16);
+		const mac = createHmac('sha256', mirrorToken).update(extMacMessage(challenge.serverNonce, clientNonce)).digest('hex');
+		const ok = await new Promise<any>((resolve, reject) => {
+			const timer = setTimeout(() => reject(new Error('auth.ok timeout')), 5000);
+			ws.on('message', (data) => {
+				try {
+					const m = JSON.parse(data.toString());
+					if (m.type === 'auth.ok') { clearTimeout(timer); resolve(m); }
+				} catch { /* ignore */ }
+			});
+			ws.send(JSON.stringify({ type: 'auth', data: { scheme: 'hmac-v1', clientNonce, mac } }));
+		});
+		const expectedDaemonMac = createHmac('sha256', mirrorToken)
+			.update(daemonMacMessage(clientNonce, challenge.serverNonce)).digest('hex');
+		assert.equal(ok.mac, expectedDaemonMac);
+		// The China edition gets its own folder's mirror.
+		const ws2 = new WebSocket(`ws://127.0.0.1:${h.wsPort}?instanceId=ccdd0089`, {
+			origin: 'https://easyeda.com',
+			headers: { 'user-agent': 'Mozilla/5.0 LCEDAPro/4.1.126 Chrome/136.0' },
+		});
+		const challenge2 = await nextMessage(ws2, (m) => m.type === 'auth.challenge');
+		assert.equal(challenge2.tokenPath, wsTokenMirrorPath(join(appBase, 'LCEDA-Pro')));
+		ws2.close();
+		ws.close();
+		await client.close();
+	} finally {
+		await h.cleanup();
+		await rm(appBase, { recursive: true, force: true });
+	}
+});
+
+test('token mirror: without EasyEDA\'s app folder the challenge names the state-dir token', async () => {
+	const appBase = await mkdtemp(join(tmpdir(), 'easyeda-appdata-test-'));
+	const h = await startDaemon({ env: { EDA_APP_DATA_BASE: appBase } });
+	try {
+		const ws = new WebSocket(`ws://127.0.0.1:${h.wsPort}?instanceId=ccdd008a`, {
+			origin: 'https://easyeda.com',
+			headers: { 'user-agent': 'Mozilla/5.0 EasyEDAPro/4.1.126 Chrome/136.0' },
+		});
+		const challenge = await nextMessage(ws, (m) => m.type === 'auth.challenge');
+		assert.equal(challenge.tokenPath, join(h.stateDir, 'ws-token'));
+		await assert.rejects(access(wsTokenMirrorPath(join(appBase, 'EasyEDA-Pro'))), 'no mirror without the app folder');
+		ws.close();
+	} finally {
+		await h.cleanup();
+		await rm(appBase, { recursive: true, force: true });
 	}
 });

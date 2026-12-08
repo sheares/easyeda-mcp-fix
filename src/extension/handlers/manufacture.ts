@@ -1,5 +1,5 @@
 import { csvToRows } from './csv';
-import { selectFabLayers, type FabLayerInfo } from './fab-layers';
+import { normalizeFabLayers, selectFabLayers, type FabLayerInfo } from './fab-layers';
 
 async function fileToBase64(file: File): Promise<string> {
 	return new Promise((resolve, reject) => {
@@ -52,9 +52,23 @@ function withExportTimeout<T>(promise: Promise<T>, apiName: string): Promise<T> 
 // Default layer list for gerber / ODB++ when the caller supplies none. Older
 // EasyEDA builds emitted only Top+Bottom copper without one; an explicit list
 // behaves the same on every build. Selection logic lives in fab-layers.ts.
+// Gerber entries also get fileName / layerName and the drill drawing layer
+// (EasyEDA 4.1 needs them); ODB++ is left as it was (untested on 4.1).
 async function defaultEnabledFabLayers(mirrorKey: 'isMirror' | 'mirror'): Promise<Array<Record<string, unknown>>> {
 	const all = (await eda.pcb_Layer.getAllLayers()) as FabLayerInfo[];
-	return selectFabLayers(all, mirrorKey);
+	return selectFabLayers(all, mirrorKey, mirrorKey === 'isMirror');
+}
+
+const NO_FILE_HINT =
+	'EasyEDA returned no file. On EasyEDA Pro 4.1+ the host refuses silently when the project\'s cloud history is not ' +
+	'synced (its own export dialog then shows "Data synchronization in the cloud has not been completed"), when a layer ' +
+	'entry lacks fileName or an exported layer is missing from the list, when the account lacks download permission, or ' +
+	'when the active tab is not a PCB. Try File > Export > PCB Fabrication File (Gerber) to see EasyEDA\'s own message, ' +
+	'or pass layers: [] for EasyEDA\'s default layer set.';
+
+function exportLayerFile(file: File | undefined, what: string): Promise<{ fileName: string; data: string; size: number }> {
+	if (!file) throw new Error(`${what} export failed. ${NO_FILE_HINT}`);
+	return exportFile(file);
 }
 
 export const manufactureHandlers: Record<string, (params: Record<string, any>) => Promise<any>> = {
@@ -76,7 +90,10 @@ export const manufactureHandlers: Record<string, (params: Record<string, any>) =
 	},
 
 	'pcb.manufacture.getGerberFile': async (params) => {
-		const layers = params.layers ?? (await defaultEnabledFabLayers('isMirror'));
+		// An explicit empty list is EasyEDA's own default path and stays empty.
+		const layers: any = Array.isArray(params.layers)
+			? normalizeFabLayers(params.layers, 'isMirror')
+			: await defaultEnabledFabLayers('isMirror');
 		const file = await eda.pcb_ManufactureData.getGerberFile(
 			params.fileName,
 			params.colorSilkscreen,
@@ -86,7 +103,7 @@ export const manufactureHandlers: Record<string, (params: Record<string, any>) =
 			layers,
 			params.objects,
 		);
-		return exportFile(file);
+		return exportLayerFile(file, 'Gerber');
 	},
 
 	'pcb.manufacture.getBomFile': async (params) => {
@@ -173,6 +190,8 @@ export const manufactureHandlers: Record<string, (params: Record<string, any>) =
 	},
 
 	'pcb.manufacture.getOpenDatabaseDoublePlusFile': async (params) => {
+		// ODB++ layers are passed through as before (untested on 4.1; switch on
+		// normalizeFabLayers(..., 'mirror') here if it turns out to need fileName).
 		const layers = params.layers ?? (await defaultEnabledFabLayers('mirror'));
 		const file = await eda.pcb_ManufactureData.getOpenDatabaseDoublePlusFile(
 			params.fileName,
@@ -181,7 +200,7 @@ export const manufactureHandlers: Record<string, (params: Record<string, any>) =
 			layers,
 			params.objects,
 		);
-		return exportFile(file);
+		return exportLayerFile(file, 'ODB++');
 	},
 
 	'pcb.manufacture.getIpcD356AFile': async (params) => {

@@ -30,9 +30,9 @@ export function editorTools(ctx: ToolContext): ToolDef[] {
 		{
 			name: 'editor_open_document',
 			annotations: ANN.NAV,
-			description: 'Open/navigate to a specific document by UUID. Works for schematic page UUIDs, PCB UUIDs, and panel UUIDs.',
+			description: 'Open/navigate to a specific document by UUID. Works for schematic page UUIDs, PCB UUIDs, and panel UUIDs. Accepts a bare item UUID or "itemUuid@projectUuid" (the suffix is stripped, because EasyEDA Pro 4.1 ignores the suffixed form). Returns the opened tab id.',
 			inputShape: withInstanceParam({
-				documentUuid: z.string().describe('The UUID of the document to open'),
+				documentUuid: z.string().describe('The UUID of the document to open, or "itemUuid@projectUuid"'),
 			}),
 			handler: async ({ documentUuid, instance_id }) => {
 				const result = await ctx.sendToExtension('editor.openDocument', { documentUuid, instance_id });

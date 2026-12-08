@@ -33,7 +33,7 @@ test('several categories add up, per type', () => {
 test('flat violation lists count one per entry and get no grouped note', () => {
 	const out: any = normaliseDrcResult([{ type: 'Clearance' }, 'Track too thin', { rule: 'x' }]);
 	assert.equal(out.passed, false);
-	assert.deepEqual(out.summary, { entries: 3, total: 3, byType: { Clearance: 1, unknown: 2 } });
+	assert.deepEqual(out.summary, { entries: 3, total: 3, byType: { Clearance: 1, unknown: 2 }, byRule: { x: 1 } });
 	assert.equal(out.note, undefined);
 });
 

@@ -30,6 +30,9 @@ export interface AutoRoutingProps {
 	ignoreNets?: string[];
 }
 
+// TODO: pro-api 0.3.99 (EasyEDA Pro 4.1) added `engineConfig` to
+// IPCB_AutoRoutingProps (per-class track widths). Not wired up yet: it would
+// need a tool parameter and a version check; older builds ignore unknown keys.
 export function toAutoRoutingProps(p: AutorouteToolParams): AutoRoutingProps {
 	const out: AutoRoutingProps = {};
 	if (p.nets !== undefined) out.RoutingNets = p.nets;

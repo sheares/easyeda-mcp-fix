@@ -29,7 +29,7 @@ export const schDocumentHandlers: Record<string, (params: Record<string, any>) =
 	// trusting a shape the runtime may not honour.
 	'sch.drc.check': async (params) => {
 		const result: any = await eda.sch_Drc.check(params.strict, params.userInterface, true);
-		return normaliseDrcResult(result);
+		return normaliseDrcResult(result, true, typeof params.maxErrors === 'number' ? params.maxErrors : undefined);
 	},
 
 	// Routed through getNetlistFile: the direct eda.sch_Netlist.getNetlist call is
